@@ -33,16 +33,39 @@ const createEvent = async (req, res, next) => {
   }
 };
 
-// @desc    Get all events
+// @desc    Get all events (with pagination & filtering)
 // @route   GET /api/events
 // @access  Public
 const getEvents = async (req, res, next) => {
   try {
-    const events = await eventModel.findAll();
+    const { date, organizer, page = 1, limit = 10 } = req.query;
+    let events = await eventModel.findAll();
+
+    // Filtering by date
+    if (date) {
+      events = events.filter((event) => event.date === date);
+    }
+
+    // Filtering by organizer ID
+    if (organizer) {
+      events = events.filter((event) => event.createdBy === organizer);
+    }
+
+    // Pagination
+    const pageObj = parseInt(page);
+    const limitObj = parseInt(limit);
+    const startIndex = (pageObj - 1) * limitObj;
+    const endIndex = pageObj * limitObj;
+
+    const paginatedEvents = events.slice(startIndex, endIndex);
+
     res.status(200).json({
       status: 'success',
-      count: events.length,
-      data: events,
+      count: paginatedEvents.length,
+      totalCount: events.length,
+      page: pageObj,
+      totalPages: Math.ceil(events.length / limitObj),
+      data: paginatedEvents,
     });
   } catch (error) {
     next(error);

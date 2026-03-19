@@ -4,9 +4,15 @@ const express = require('express');
 const app = express();
 const PORT = process.env.PORT || 3000;
 
+// Import middlewares
+const logger = require('./middleware/loggerMiddleware');
+const { notFound, errorHandler } = require('./middleware/errorMiddleware');
+
 // Middleware to parse JSON
 app.use(express.json());
 
+// Logger Middleware
+app.use(logger);
 // Import routes
 const authRoutes = require('./routes/authRoutes');
 const eventRoutes = require('./routes/eventRoutes');
@@ -15,8 +21,6 @@ const eventRoutes = require('./routes/eventRoutes');
 app.get('/health', (req, res) => {
   res.status(200).json({ status: 'success', message: 'Server is up and running' });
 });
-
-const { notFound, errorHandler } = require('./middleware/errorMiddleware');
 
 // API Routes
 app.use('/api/auth', authRoutes);
