@@ -30,4 +30,17 @@ const protect = (req, res, next) => {
   }
 };
 
-module.exports = { protect };
+// Middleware to restrict access to specific roles
+const authorizeRoles = (...roles) => {
+  return (req, res, next) => {
+    if (!req.user || !roles.includes(req.user.role)) {
+      return res.status(403).json({ 
+        status: 'error', 
+        message: 'Not authorized to access this resource, an organizer role is required' 
+      });
+    }
+    next();
+  };
+};
+
+module.exports = { protect, authorizeRoles };

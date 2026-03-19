@@ -9,6 +9,7 @@ app.use(express.json());
 
 // Import routes
 const authRoutes = require('./routes/authRoutes');
+const eventRoutes = require('./routes/eventRoutes');
 
 // Basic health-check route
 app.get('/health', (req, res) => {
@@ -17,6 +18,7 @@ app.get('/health', (req, res) => {
 
 // API Routes
 app.use('/api/auth', authRoutes);
+app.use('/api/events', eventRoutes);
 
 // Start the server
 app.listen(PORT, () => {
