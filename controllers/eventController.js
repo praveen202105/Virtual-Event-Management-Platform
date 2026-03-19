@@ -1,4 +1,6 @@
 const eventModel = require('../models/eventModel');
+const userModel = require('../models/userModel');
+const { sendRegistrationEmail } = require('../services/emailService');
 
 // @desc    Create a new event
 // @route   POST /api/events
@@ -133,6 +135,13 @@ const registerForEvent = async (req, res) => {
     // We update the participants array directly and save it via model update
     const updatedParticipants = [...event.participants, userId];
     const updatedEvent = await eventModel.update(eventId, { participants: updatedParticipants });
+
+    // Fetch user details to send the notification email
+    const user = await userModel.findById(userId);
+    if (user) {
+      // Send email asynchronously (don't wait for it to finish before responding)
+      sendRegistrationEmail(user.email, user.name, event.title);
+    }
 
     res.status(200).json({
       status: 'success',
