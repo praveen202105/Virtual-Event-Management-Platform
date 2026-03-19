@@ -16,9 +16,17 @@ app.get('/health', (req, res) => {
   res.status(200).json({ status: 'success', message: 'Server is up and running' });
 });
 
+const { notFound, errorHandler } = require('./middleware/errorMiddleware');
+
 // API Routes
 app.use('/api/auth', authRoutes);
 app.use('/api/events', eventRoutes);
+
+// Error Handling Middlewares
+// 1) Catch-all for 404 (Route Not Found)
+app.use(notFound);
+// 2) Global Error Handler (Translates exceptions to JSON responses)
+app.use(errorHandler);
 
 // Start the server
 app.listen(PORT, () => {
