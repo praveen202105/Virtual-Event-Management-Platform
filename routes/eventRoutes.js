@@ -4,6 +4,7 @@ const {
   getEvents,
   updateEvent,
   deleteEvent,
+  registerForEvent,
 } = require('../controllers/eventController');
 const { protect, authorizeRoles } = require('../middleware/authMiddleware');
 
@@ -20,5 +21,8 @@ router.route('/')
 router.route('/:id')
   .put(protect, authorizeRoles('organizer'), updateEvent)
   .delete(protect, authorizeRoles('organizer'), deleteEvent);
+
+// POST /api/events/:id/register -> Private (Any logged-in user)
+router.post('/:id/register', protect, registerForEvent);
 
 module.exports = router;

@@ -110,9 +110,45 @@ const deleteEvent = async (req, res) => {
   }
 };
 
+// @desc    Register for an event
+// @route   POST /api/events/:id/register
+// @access  Private
+const registerForEvent = async (req, res) => {
+  try {
+    const eventId = req.params.id;
+    const userId = req.user.id; // user ID from token
+
+    // Find the event
+    const event = await eventModel.findById(eventId);
+    if (!event) {
+      return res.status(404).json({ status: 'error', message: 'Event not found' });
+    }
+
+    // Check if user is already registered
+    if (event.participants.includes(userId)) {
+      return res.status(400).json({ status: 'error', message: 'You are already registered for this event' });
+    }
+
+    // Add user to participants
+    // We update the participants array directly and save it via model update
+    const updatedParticipants = [...event.participants, userId];
+    const updatedEvent = await eventModel.update(eventId, { participants: updatedParticipants });
+
+    res.status(200).json({
+      status: 'success',
+      message: 'Successfully registered for the event',
+      data: updatedEvent,
+    });
+  } catch (error) {
+    console.error('Register Event Error:', error);
+    res.status(500).json({ status: 'error', message: 'Server error while registering for event' });
+  }
+};
+
 module.exports = {
   createEvent,
   getEvents,
   updateEvent,
-  deleteEvent
+  deleteEvent,
+  registerForEvent
 };
