@@ -1,16 +1,18 @@
 const eventModel = require('../models/eventModel');
 const userModel = require('../models/userModel');
 const { sendRegistrationEmail } = require('../services/emailService');
+const { validateRequiredFields } = require('../utils/validators');
 
 // @desc    Create a new event
 // @route   POST /api/events
 // @access  Private (Organizer only)
-const createEvent = async (req, res) => {
+const createEvent = async (req, res, next) => {
   try {
     const { title, description, date, time } = req.body;
 
-    if (!title || !description || !date || !time) {
-      return res.status(400).json({ status: 'error', message: 'Please provide title, description, date, and time' });
+    const missingFields = validateRequiredFields(['title', 'description', 'date', 'time'], req.body);
+    if (missingFields.length > 0) {
+      return res.status(400).json({ status: 'error', message: `Missing fields: ${missingFields.join(', ')}` });
     }
 
     const newEvent = await eventModel.create({
@@ -27,15 +29,14 @@ const createEvent = async (req, res) => {
       data: newEvent,
     });
   } catch (error) {
-    console.error('Create Event Error:', error);
-    res.status(500).json({ status: 'error', message: 'Server error while creating event' });
+    next(error);
   }
 };
 
 // @desc    Get all events
 // @route   GET /api/events
 // @access  Public
-const getEvents = async (req, res) => {
+const getEvents = async (req, res, next) => {
   try {
     const events = await eventModel.findAll();
     res.status(200).json({
@@ -44,15 +45,14 @@ const getEvents = async (req, res) => {
       data: events,
     });
   } catch (error) {
-    console.error('Get Events Error:', error);
-    res.status(500).json({ status: 'error', message: 'Server error while fetching events' });
+    next(error);
   }
 };
 
 // @desc    Update an event
 // @route   PUT /api/events/:id
 // @access  Private (Organizer only)
-const updateEvent = async (req, res) => {
+const updateEvent = async (req, res, next) => {
   try {
     const eventId = req.params.id;
     
@@ -76,15 +76,14 @@ const updateEvent = async (req, res) => {
       data: updatedEvent,
     });
   } catch (error) {
-    console.error('Update Event Error:', error);
-    res.status(500).json({ status: 'error', message: 'Server error while updating event' });
+    next(error);
   }
 };
 
 // @desc    Delete an event
 // @route   DELETE /api/events/:id
 // @access  Private (Organizer only)
-const deleteEvent = async (req, res) => {
+const deleteEvent = async (req, res, next) => {
   try {
     const eventId = req.params.id;
     
@@ -107,15 +106,14 @@ const deleteEvent = async (req, res) => {
       message: 'Event deleted successfully',
     });
   } catch (error) {
-    console.error('Delete Event Error:', error);
-    res.status(500).json({ status: 'error', message: 'Server error while deleting event' });
+    next(error);
   }
 };
 
 // @desc    Register for an event
 // @route   POST /api/events/:id/register
 // @access  Private
-const registerForEvent = async (req, res) => {
+const registerForEvent = async (req, res, next) => {
   try {
     const eventId = req.params.id;
     const userId = req.user.id; // user ID from token
@@ -132,14 +130,12 @@ const registerForEvent = async (req, res) => {
     }
 
     // Add user to participants
-    // We update the participants array directly and save it via model update
     const updatedParticipants = [...event.participants, userId];
     const updatedEvent = await eventModel.update(eventId, { participants: updatedParticipants });
 
     // Fetch user details to send the notification email
     const user = await userModel.findById(userId);
     if (user) {
-      // Send email asynchronously (don't wait for it to finish before responding)
       sendRegistrationEmail(user.email, user.name, event.title);
     }
 
@@ -149,8 +145,7 @@ const registerForEvent = async (req, res) => {
       data: updatedEvent,
     });
   } catch (error) {
-    console.error('Register Event Error:', error);
-    res.status(500).json({ status: 'error', message: 'Server error while registering for event' });
+    next(error);
   }
 };
 

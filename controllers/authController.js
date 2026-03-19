@@ -1,17 +1,23 @@
 const bcrypt = require('bcrypt');
-const jwt = require('jsonwebtoken');
 const userModel = require('../models/userModel');
+const { validateRequiredFields, isValidEmail } = require('../utils/validators');
+const { generateToken } = require('../utils/tokenUtils');
 
 // @desc    Register a new user
 // @route   POST /api/auth/register
 // @access  Public
-const register = async (req, res) => {
+const register = async (req, res, next) => {
   try {
     const { name, email, password, role } = req.body;
 
     // Validate incoming data
-    if (!name || !email || !password) {
-      return res.status(400).json({ status: 'error', message: 'Please provide all required fields' });
+    const missingFields = validateRequiredFields(['name', 'email', 'password'], req.body);
+    if (missingFields.length > 0) {
+      return res.status(400).json({ status: 'error', message: `Missing fields: ${missingFields.join(', ')}` });
+    }
+
+    if (!isValidEmail(email)) {
+      return res.status(400).json({ status: 'error', message: 'Invalid email format' });
     }
 
     // Role should only be 'organizer' or 'attendee'. Default to 'attendee'.
@@ -46,21 +52,21 @@ const register = async (req, res) => {
       },
     });
   } catch (error) {
-    console.error('Registration Error:', error);
-    res.status(500).json({ status: 'error', message: 'Server error during registration' });
+    next(error); // Pass to global error handler
   }
 };
 
 // @desc    Login user
 // @route   POST /api/auth/login
 // @access  Public
-const login = async (req, res) => {
+const login = async (req, res, next) => {
   try {
     const { email, password } = req.body;
 
     // Validate input
-    if (!email || !password) {
-      return res.status(400).json({ status: 'error', message: 'Please provide email and password' });
+    const missingFields = validateRequiredFields(['email', 'password'], req.body);
+    if (missingFields.length > 0) {
+      return res.status(400).json({ status: 'error', message: `Missing fields: ${missingFields.join(', ')}` });
     }
 
     // Find the user
@@ -76,11 +82,7 @@ const login = async (req, res) => {
     }
 
     // Generate JWT token
-    const token = jwt.sign(
-      { id: user.id, role: user.role },
-      process.env.JWT_SECRET,
-      { expiresIn: '1d' }
-    );
+    const token = generateToken(user.id, user.role);
 
     res.status(200).json({
       status: 'success',
@@ -94,8 +96,7 @@ const login = async (req, res) => {
       },
     });
   } catch (error) {
-    console.error('Login Error:', error);
-    res.status(500).json({ status: 'error', message: 'Server error during login' });
+    next(error); // Pass to global error handler
   }
 };
 
