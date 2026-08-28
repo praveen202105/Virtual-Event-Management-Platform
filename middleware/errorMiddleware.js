@@ -1,24 +1,24 @@
-// Middleware to handle 404 Not Found errors
 const notFound = (req, res, next) => {
-  const error = new Error(`Not Found - ${req.originalUrl}`);
-  res.status(404);
-  next(error); // Pass the error to the global error handler
+  const error = new Error(`Route not found: ${req.method} ${req.originalUrl}`);
+  error.statusCode = 404;
+  next(error);
 };
 
-// Global Error Handler Middleware
 const errorHandler = (err, req, res, next) => {
-  // If the status code is 200, set it to 500 (Internal Server Error)
-  const statusCode = res.statusCode === 200 ? 500 : res.statusCode;
-  
+  if (res.headersSent) return next(err);
+
+  const malformedJson = err instanceof SyntaxError && err.status === 400 && 'body' in err;
+  const statusCode = malformedJson ? 400 : (err.statusCode || 500);
+  const message = malformedJson
+    ? 'Malformed JSON request body'
+    : (statusCode === 500 && process.env.NODE_ENV === 'production'
+      ? 'Internal server error'
+      : err.message);
+
   res.status(statusCode).json({
     status: 'error',
-    message: err.message,
-    // Add stack trace only in development environment
-    stack: process.env.NODE_ENV === 'production' ? null : err.stack,
+    message,
   });
 };
 
-module.exports = {
-  notFound,
-  errorHandler,
-};
+module.exports = { notFound, errorHandler };

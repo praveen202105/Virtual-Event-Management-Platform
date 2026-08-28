@@ -1,171 +1,240 @@
 const eventModel = require('../models/eventModel');
 const userModel = require('../models/userModel');
+const { publicUser } = require('./authController');
 const { sendRegistrationEmail } = require('../services/emailService');
-const { validateRequiredFields } = require('../utils/validators');
+const AppError = require('../utils/appError');
+const {
+  requireBodyObject,
+  nonEmptyString,
+  validateDate,
+  validateTime,
+  validateUuid,
+  parsePagination,
+  rejectUnknownFields,
+} = require('../utils/validators');
 
-// @desc    Create a new event
-// @route   POST /api/events
-// @access  Private (Organizer only)
+const publicEvent = (event) => ({
+  id: event.id,
+  title: event.title,
+  description: event.description,
+  date: event.date,
+  time: event.time,
+  createdBy: event.createdBy,
+  participantCount: event.participants.length,
+  createdAt: event.createdAt,
+  updatedAt: event.updatedAt,
+});
+
+const getEventOrThrow = async (id) => {
+  validateUuid(id, 'event id');
+  const event = await eventModel.findById(id);
+  if (!event) throw new AppError(404, 'Event not found');
+  return event;
+};
+
+const assertOwner = (event, userId, action) => {
+  if (event.createdBy !== userId) {
+    throw new AppError(403, `Only the event owner can ${action}`);
+  }
+};
+
+const eventInput = (body, { partial = false } = {}) => {
+  requireBodyObject(body);
+  const allowedFields = ['title', 'description', 'date', 'time'];
+  rejectUnknownFields(body, allowedFields);
+
+  if (partial && Object.keys(body).length === 0) {
+    throw new AppError(400, 'At least one event field is required');
+  }
+
+  const output = {};
+  for (const field of allowedFields) {
+    if (!partial || Object.hasOwn(body, field)) {
+      if (field === 'title') output.title = nonEmptyString(body.title, 'title', { max: 200 });
+      if (field === 'description') {
+        output.description = nonEmptyString(body.description, 'description', { max: 5000 });
+      }
+      if (field === 'date') output.date = validateDate(body.date);
+      if (field === 'time') output.time = validateTime(body.time);
+    }
+  }
+  return output;
+};
+
 const createEvent = async (req, res, next) => {
   try {
-    const { title, description, date, time } = req.body;
-
-    const missingFields = validateRequiredFields(['title', 'description', 'date', 'time'], req.body);
-    if (missingFields.length > 0) {
-      return res.status(400).json({ status: 'error', message: `Missing fields: ${missingFields.join(', ')}` });
-    }
-
-    const newEvent = await eventModel.create({
-      title,
-      description,
-      date,
-      time,
-      createdBy: req.user.id, // ID from the token
+    const event = await eventModel.create({
+      ...eventInput(req.body),
+      createdBy: req.user.id,
     });
-
     res.status(201).json({
       status: 'success',
       message: 'Event created successfully',
-      data: newEvent,
+      data: publicEvent(event),
     });
   } catch (error) {
     next(error);
   }
 };
 
-// @desc    Get all events (with pagination & filtering)
-// @route   GET /api/events
-// @access  Public
 const getEvents = async (req, res, next) => {
   try {
-    const { date, organizer, page = 1, limit = 10 } = req.query;
+    const { page, limit } = parsePagination(req.query);
+    const allowedQueries = ['page', 'limit', 'date', 'organizer'];
+    const unknownQueries = Object.keys(req.query).filter((key) => !allowedQueries.includes(key));
+    if (unknownQueries.length > 0) {
+      throw new AppError(400, `Unsupported query parameters: ${unknownQueries.join(', ')}`);
+    }
+
+    if (req.query.date !== undefined) validateDate(req.query.date, 'date filter');
+    if (req.query.organizer !== undefined) validateUuid(req.query.organizer, 'organizer filter');
+
     let events = await eventModel.findAll();
-
-    // Filtering by date
-    if (date) {
-      events = events.filter((event) => event.date === date);
+    if (req.query.date) {
+      events = events.filter((event) => event.date === req.query.date);
+    }
+    if (req.query.organizer) {
+      events = events.filter((event) => event.createdBy === req.query.organizer);
     }
 
-    // Filtering by organizer ID
-    if (organizer) {
-      events = events.filter((event) => event.createdBy === organizer);
-    }
-
-    // Pagination
-    const pageObj = parseInt(page);
-    const limitObj = parseInt(limit);
-    const startIndex = (pageObj - 1) * limitObj;
-    const endIndex = pageObj * limitObj;
-
-    const paginatedEvents = events.slice(startIndex, endIndex);
+    const totalCount = events.length;
+    const startIndex = (page - 1) * limit;
+    const data = events.slice(startIndex, startIndex + limit).map(publicEvent);
 
     res.status(200).json({
       status: 'success',
-      count: paginatedEvents.length,
-      totalCount: events.length,
-      page: pageObj,
-      totalPages: Math.ceil(events.length / limitObj),
-      data: paginatedEvents,
+      count: data.length,
+      totalCount,
+      page,
+      limit,
+      totalPages: totalCount === 0 ? 0 : Math.ceil(totalCount / limit),
+      data,
     });
   } catch (error) {
     next(error);
   }
 };
 
-// @desc    Update an event
-// @route   PUT /api/events/:id
-// @access  Private (Organizer only)
+const getEvent = async (req, res, next) => {
+  try {
+    const event = await getEventOrThrow(req.params.id);
+    res.status(200).json({ status: 'success', data: publicEvent(event) });
+  } catch (error) {
+    next(error);
+  }
+};
+
 const updateEvent = async (req, res, next) => {
   try {
-    const eventId = req.params.id;
-    
-    // Find the event
-    const event = await eventModel.findById(eventId);
-    if (!event) {
-      return res.status(404).json({ status: 'error', message: 'Event not found' });
-    }
-
-    // Check if the current user is the owner of the event
-    if (event.createdBy !== req.user.id) {
-      return res.status(403).json({ status: 'error', message: 'Not authorized to update this event' });
-    }
-
-    // Update event
-    const updatedEvent = await eventModel.update(eventId, req.body);
-    
+    const event = await getEventOrThrow(req.params.id);
+    assertOwner(event, req.user.id, 'update this event');
+    const updated = await eventModel.update(event.id, eventInput(req.body, { partial: true }));
     res.status(200).json({
       status: 'success',
       message: 'Event updated successfully',
-      data: updatedEvent,
+      data: publicEvent(updated),
     });
   } catch (error) {
     next(error);
   }
 };
 
-// @desc    Delete an event
-// @route   DELETE /api/events/:id
-// @access  Private (Organizer only)
 const deleteEvent = async (req, res, next) => {
   try {
-    const eventId = req.params.id;
-    
-    // Find the event
-    const event = await eventModel.findById(eventId);
-    if (!event) {
-      return res.status(404).json({ status: 'error', message: 'Event not found' });
-    }
-
-    // Check if the current user is the owner of the event
-    if (event.createdBy !== req.user.id) {
-      return res.status(403).json({ status: 'error', message: 'Not authorized to delete this event' });
-    }
-
-    // Delete event
-    await eventModel.delete(eventId);
-    
+    const event = await getEventOrThrow(req.params.id);
+    assertOwner(event, req.user.id, 'delete this event');
+    const deleted = await eventModel.delete(event.id);
     res.status(200).json({
       status: 'success',
       message: 'Event deleted successfully',
+      data: publicEvent(deleted),
     });
   } catch (error) {
     next(error);
   }
 };
 
-// @desc    Register for an event
-// @route   POST /api/events/:id/register
-// @access  Private
 const registerForEvent = async (req, res, next) => {
   try {
-    const eventId = req.params.id;
-    const userId = req.user.id; // user ID from token
-
-    // Find the event
-    const event = await eventModel.findById(eventId);
-    if (!event) {
-      return res.status(404).json({ status: 'error', message: 'Event not found' });
+    const event = await getEventOrThrow(req.params.id);
+    if (event.participants.includes(req.user.id)) {
+      throw new AppError(409, 'You are already registered for this event');
     }
 
-    // Check if user is already registered
-    if (event.participants.includes(userId)) {
-      return res.status(400).json({ status: 'error', message: 'You are already registered for this event' });
-    }
-
-    // Add user to participants
-    const updatedParticipants = [...event.participants, userId];
-    const updatedEvent = await eventModel.update(eventId, { participants: updatedParticipants });
-
-    // Fetch user details to send the notification email
-    const user = await userModel.findById(userId);
-    if (user) {
-      sendRegistrationEmail(user.email, user.name, event.title);
-    }
+    const user = await userModel.findById(req.user.id);
+    await eventModel.addParticipant(event.id, user.id);
+    const notification = await sendRegistrationEmail(user.email, user.name, event.title);
 
     res.status(200).json({
       status: 'success',
       message: 'Successfully registered for the event',
-      data: updatedEvent,
+      data: publicEvent(event),
+      notification,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+const unregisterFromEvent = async (req, res, next) => {
+  try {
+    const event = await getEventOrThrow(req.params.id);
+    if (!(await eventModel.removeParticipant(event.id, req.user.id))) {
+      throw new AppError(404, 'You are not registered for this event');
+    }
+    res.status(200).json({
+      status: 'success',
+      message: 'Event registration removed successfully',
+      data: publicEvent(event),
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+const getRegistrations = async (req, res, next) => {
+  try {
+    const events = (await eventModel.findAll())
+      .filter((event) => event.participants.includes(req.user.id))
+      .map(publicEvent);
+    res.status(200).json({
+      status: 'success',
+      count: events.length,
+      data: events,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+const getParticipants = async (req, res, next) => {
+  try {
+    const event = await getEventOrThrow(req.params.id);
+    assertOwner(event, req.user.id, 'view participants');
+    const participants = (await userModel.findManyByIds(event.participants)).map(publicUser);
+    res.status(200).json({
+      status: 'success',
+      count: participants.length,
+      data: participants,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+const removeParticipant = async (req, res, next) => {
+  try {
+    const event = await getEventOrThrow(req.params.id);
+    assertOwner(event, req.user.id, 'remove participants');
+    validateUuid(req.params.userId, 'participant id');
+
+    if (!(await eventModel.removeParticipant(event.id, req.params.userId))) {
+      throw new AppError(404, 'Participant registration not found');
+    }
+    res.status(200).json({
+      status: 'success',
+      message: 'Participant removed successfully',
+      data: publicEvent(event),
     });
   } catch (error) {
     next(error);
@@ -175,7 +244,13 @@ const registerForEvent = async (req, res, next) => {
 module.exports = {
   createEvent,
   getEvents,
+  getEvent,
   updateEvent,
   deleteEvent,
-  registerForEvent
+  registerForEvent,
+  unregisterFromEvent,
+  getRegistrations,
+  getParticipants,
+  removeParticipant,
+  publicEvent,
 };

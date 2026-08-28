@@ -1,47 +1,70 @@
-// In-memory events store
-let events = [];
+const { randomUUID } = require('node:crypto');
+
+const events = [];
 
 const eventModel = {
-  // Find all events
-  findAll: async () => events,
+  findAll: async () => [...events],
 
-  // Find an event by ID
-  findById: async (id) => events.find((event) => event.id === id),
+  findById: async (id) => events.find((event) => event.id === id) || null,
 
-  // Create a new event
   create: async (eventData) => {
-    const newEvent = {
-      id: Date.now().toString(), // unique IDs
+    const now = new Date().toISOString();
+    const event = {
+      id: randomUUID(),
       ...eventData,
-      participants: [],          // array for registrations
-      createdAt: new Date(),
+      participants: [],
+      createdAt: now,
+      updatedAt: now,
     };
-    events.push(newEvent);
-    return newEvent;
+    events.push(event);
+    return event;
   },
 
-  // Update an event by ID
-  update: async (id, updatedData) => {
+  update: async (id, updates) => {
     const index = events.findIndex((event) => event.id === id);
     if (index === -1) return null;
-    
-    events[index] = { 
-        ...events[index], 
-        ...updatedData, 
-        id: events[index].id, 
-        createdBy: events[index].createdBy // Preserve important fields
-    }; 
+
+    events[index] = {
+      ...events[index],
+      ...updates,
+      id: events[index].id,
+      createdBy: events[index].createdBy,
+      participants: events[index].participants,
+      createdAt: events[index].createdAt,
+      updatedAt: new Date().toISOString(),
+    };
     return events[index];
   },
 
-  // Delete an event by ID
+  addParticipant: async (eventId, userId) => {
+    const event = events.find((item) => item.id === eventId);
+    if (!event) return null;
+    if (!event.participants.includes(userId)) {
+      event.participants.push(userId);
+      event.updatedAt = new Date().toISOString();
+    }
+    return event;
+  },
+
+  removeParticipant: async (eventId, userId) => {
+    const event = events.find((item) => item.id === eventId);
+    if (!event) return null;
+    const index = event.participants.indexOf(userId);
+    if (index === -1) return false;
+    event.participants.splice(index, 1);
+    event.updatedAt = new Date().toISOString();
+    return event;
+  },
+
   delete: async (id) => {
     const index = events.findIndex((event) => event.id === id);
-    if (index === -1) return false;
-    
-    events.splice(index, 1);
-    return true;
-  }
+    if (index === -1) return null;
+    return events.splice(index, 1)[0];
+  },
+
+  reset: () => {
+    events.splice(0, events.length);
+  },
 };
 
 module.exports = eventModel;

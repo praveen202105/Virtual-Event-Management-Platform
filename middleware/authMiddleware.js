@@ -1,46 +1,45 @@
-const jwt = require('jsonwebtoken');
+const userModel = require('../models/userModel');
+const { verifyToken } = require('../utils/tokenUtils');
 
-// Middleware to protect routes and verify JWT
-const protect = (req, res, next) => {
-  let token;
-
-  // Check if auth header is present and starts with 'Bearer'
-  if (req.headers.authorization && req.headers.authorization.startsWith('Bearer')) {
-    try {
-      // Extract token from header
-      token = req.headers.authorization.split(' ')[1];
-
-      // Verify the token
-      const decoded = jwt.verify(token, process.env.JWT_SECRET);
-
-      // Attach the decoded user data (id, role) to the request object
-      req.user = decoded;
-
-      // Proceed to the next middleware or route handler
-      return next();
-    } catch (error) {
-      console.error('Auth Middleware Error:', error);
-      return res.status(401).json({ status: 'error', message: 'Not authorized, token failed' });
+const protect = async (req, res, next) => {
+  try {
+    const authorization = req.get('authorization');
+    if (!authorization) {
+      return res.status(401).json({ status: 'error', message: 'Bearer token is required' });
     }
-  }
 
-  // If no token was found
-  if (!token) {
-    return res.status(401).json({ status: 'error', message: 'Not authorized, no token provided' });
+    const match = authorization.match(/^Bearer\s+([^\s]+)$/i);
+    if (!match) {
+      return res.status(401).json({ status: 'error', message: 'Authorization must use Bearer token format' });
+    }
+
+    const decoded = verifyToken(match[1]);
+    const user = await userModel.findById(decoded.sub || decoded.id);
+    if (!user) {
+      return res.status(401).json({ status: 'error', message: 'Token user no longer exists' });
+    }
+
+    req.user = { id: user.id, role: user.role };
+    return next();
+  } catch (error) {
+    if (error.name === 'TokenExpiredError') {
+      return res.status(401).json({ status: 'error', message: 'Token has expired' });
+    }
+    if (error.name === 'JsonWebTokenError' || error.name === 'NotBeforeError') {
+      return res.status(401).json({ status: 'error', message: 'Token is invalid' });
+    }
+    return next(error);
   }
 };
 
-// Middleware to restrict access to specific roles
-const authorizeRoles = (...roles) => {
-  return (req, res, next) => {
-    if (!req.user || !roles.includes(req.user.role)) {
-      return res.status(403).json({ 
-        status: 'error', 
-        message: 'Not authorized to access this resource, an organizer role is required' 
-      });
-    }
-    next();
-  };
+const authorizeRoles = (...roles) => (req, res, next) => {
+  if (!req.user || !roles.includes(req.user.role)) {
+    return res.status(403).json({
+      status: 'error',
+      message: `This action requires one of these roles: ${roles.join(', ')}`,
+    });
+  }
+  return next();
 };
 
 module.exports = { protect, authorizeRoles };

@@ -1,20 +1,33 @@
 {
   "name": "virtual-event-management-platform",
   "version": "1.0.0",
-  "description": "",
-  "main": "index.js",
+  "description": "Secure in-memory REST API for virtual event management",
+  "main": "server.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "start": "node server.js",
+    "test": "NODE_ENV=test JWT_SECRET=test-only-jwt-secret node --test test/*.test.js",
+    "check": "node --check app.js && node --check server.js"
   },
-  "keywords": [],
-  "author": "",
+  "engines": {
+    "node": ">=20"
+  },
+  "keywords": [
+    "express",
+    "events",
+    "jwt",
+    "rest-api"
+  ],
+  "author": "Praveen Gupta",
   "license": "ISC",
   "type": "commonjs",
   "dependencies": {
-    "bcrypt": "^6.0.0",
+    "bcryptjs": "^3.0.2",
     "dotenv": "^17.3.1",
     "express": "^5.2.1",
     "jsonwebtoken": "^9.0.3",
-    "nodemailer": "^8.0.3"
+    "nodemailer": "^9.0.6"
+  },
+  "devDependencies": {
+    "supertest": "^7.1.4"
   }
 }

@@ -1,31 +1,30 @@
-// In-memory user store
+const { randomUUID } = require('node:crypto');
+
 const users = [];
 
-// Helper functions to interact with the in-memory array
 const userModel = {
-  // Find a user by email
-  findByEmail: async (email) => {
-    return users.find((user) => user.email === email);
-  },
+  findByEmail: async (email) => users.find((user) => user.email === email) || null,
 
-  // Find a user by ID
-  findById: async (id) => {
-    return users.find((user) => user.id === id);
-  },
+  findById: async (id) => users.find((user) => user.id === id) || null,
 
-  // Create a new user
   create: async (userData) => {
     const newUser = {
-      id: Date.now().toString(), // basic unique ID generator
+      id: randomUUID(),
       ...userData,
-      createdAt: new Date(),
+      createdAt: new Date().toISOString(),
     };
     users.push(newUser);
     return newUser;
   },
 
-  // Expose the raw array if needed for debugging
-  getAll: async () => users,
+  findManyByIds: async (ids) => {
+    const wanted = new Set(ids);
+    return users.filter((user) => wanted.has(user.id));
+  },
+
+  reset: () => {
+    users.splice(0, users.length);
+  },
 };
 
 module.exports = userModel;

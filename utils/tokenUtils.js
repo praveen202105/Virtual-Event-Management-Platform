@@ -1,12 +1,28 @@
 const jwt = require('jsonwebtoken');
+const AppError = require('./appError');
 
-// Encapsulate token generation logic
-const generateToken = (id, role) => {
-  return jwt.sign({ id, role }, process.env.JWT_SECRET, {
-    expiresIn: '1d', // tokens expire in 1 day
-  });
+const getJwtSecret = () => {
+  if (process.env.JWT_SECRET) return process.env.JWT_SECRET;
+  if (process.env.NODE_ENV === 'production') {
+    throw new AppError(500, 'JWT_SECRET is not configured');
+  }
+  return 'development-only-secret-change-me';
 };
 
-module.exports = {
-  generateToken,
-};
+const generateToken = (id, role) => jwt.sign(
+  { role },
+  getJwtSecret(),
+  {
+    subject: id,
+    expiresIn: process.env.JWT_EXPIRES_IN || '1d',
+    issuer: 'virtual-event-management-platform',
+    algorithm: 'HS256',
+  },
+);
+
+const verifyToken = (token) => jwt.verify(token, getJwtSecret(), {
+  issuer: 'virtual-event-management-platform',
+  algorithms: ['HS256'],
+});
+
+module.exports = { generateToken, verifyToken };
